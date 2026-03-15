@@ -1902,9 +1902,9 @@ def patch_GptOssAttention():
         # combined_logits = torch.cat([attn_weights, sinks], dim=-1)
         combined_logits[:, :, :, -1] = module.sinks.reshape(1, -1, 1)
 
-        # This was not in the original implementation and slightly affect results; it prevents overflow in BF16/FP16
-        # when training with bsz>1 we clamp max values.
-        # combined_logits = combined_logits - combined_logits.max(dim=-1, keepdim=True).values
+        # Max-subtract for numerical stability (matches vanilla HF eager_attention_forward).
+        # Without this, bf16 overflow shifts logit distributions and breaks channel routing.
+        combined_logits -= combined_logits.max(dim=-1, keepdim=True).values
         combined_logits[:] = F_softmax(combined_logits, dim=-1, dtype=torch.float32)
         probs = combined_logits
         scores = probs[..., :-1]  # we drop the sink here
@@ -1937,9 +1937,9 @@ def patch_GptOssAttention():
         sinks = module.sinks.reshape(1, -1, 1, 1).expand(query.shape[0], -1, query.shape[-2], -1)
         combined_logits = torch.cat([attn_weights, sinks], dim=-1)
 
-        # This was not in the original implementation and slightly affect results; it prevents overflow in BF16/FP16
-        # when training with bsz>1 we clamp max values.
-        # combined_logits = combined_logits - combined_logits.max(dim=-1, keepdim=True).values
+        # Max-subtract for numerical stability (matches vanilla HF eager_attention_forward).
+        # Without this, bf16 overflow shifts logit distributions and breaks channel routing.
+        combined_logits = combined_logits - combined_logits.max(dim=-1, keepdim=True).values
         combined_logits[:] = F_softmax(combined_logits, dim=-1, dtype=torch.float32)
         probs = combined_logits
         scores = probs[..., :-1]  # we drop the sink here
